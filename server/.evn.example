@@ -1,0 +1,5 @@
+PORT=3000
+DB_PATH=./data/game.sqlite
+JWT_SECRET=change-this-secret-in-production
+CLIENT_ORIGIN=http://localhost:5173
+TIME_SCALE=1
