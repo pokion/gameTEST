@@ -1,0 +1,6 @@
+[
+  { "id": "seed_carrot", "name": "Nasiona marchwi", "buyPrice": 10, "sellPrice": null },
+  { "id": "carrot", "name": "Marchew", "buyPrice": null, "sellPrice": 8 },
+  { "id": "seed_potato", "name": "Sadzonki ziemniaka", "buyPrice": 15, "sellPrice": null },
+  { "id": "potato", "name": "Ziemniak", "buyPrice": null, "sellPrice": 12 }
+]

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "carrot", "name": "Marchew",
+    "seedItemId": "seed_carrot", "yieldItemId": "carrot", "yieldQty": 3,
+    "stages": 3, "stageDurationsMs": [600000, 600000, 1200000]
+  },
+  {
+    "id": "potato", "name": "Ziemniak",
+    "seedItemId": "seed_potato", "yieldItemId": "potato", "yieldQty": 3,
+    "stages": 3, "stageDurationsMs": [1200000, 1200000, 1800000]
+  }
+]
