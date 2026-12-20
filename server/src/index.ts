@@ -3,6 +3,8 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { openDatabase } from './db/database.js';
 import { runMigrations } from './db/migrate.js';
+import { loadGameData } from './game/data.js';
+import { createFarmService } from './game/farmService.js';
 import { logger } from './logger.js';
 import { createSocketServer } from './net/socketServer.js';
 
@@ -10,9 +12,16 @@ function main(): void {
   const db = openDatabase(config.dbPath);
   runMigrations(db);
 
+  const gameData = loadGameData();
+  const farmService = createFarmService(db, {
+    now: () => Date.now(),
+    timeScale: config.timeScale,
+    gameData,
+  });
+
   const app = createApp(config, db);
   const httpServer = http.createServer(app);
-  const io = createSocketServer(httpServer, config, db);
+  const io = createSocketServer(httpServer, config, db, farmService);
 
   httpServer.listen(config.port, () => {
     logger.info('Serwer uruchomiony', {

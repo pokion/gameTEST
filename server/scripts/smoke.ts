@@ -79,23 +79,56 @@ async function runSmoke(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.disconnect();
-      reject(new Error(`Przekroczono czas oczekiwania na połączenie (${timeoutMs} ms)`));
+      reject(new Error(`Przekroczono czas oczekiwania (${timeoutMs} ms)`));
     }, timeoutMs);
 
     socket.on('connect', () => {
-      clearTimeout(timer);
-      console.log(`[SMOKE] Połączono z tokenem, socketId=${socket.id}`);
-
-      socket.emit('me:get', (res) => {
-        if (!res.ok) {
+      socket.emit('me:get', (meRes) => {
+        if (!meRes.ok) {
+          clearTimeout(timer);
           socket.disconnect();
-          reject(new Error(`[SMOKE] me:get zwróciło błąd: ${res.error.code}`));
+          reject(new Error(`[SMOKE] me:get błąd: ${meRes.error.code}`));
           return;
         }
 
-        console.log('[SMOKE] me:get OK:', JSON.stringify(res.data));
-        socket.disconnect();
-        resolve();
+        const farmId = meRes.data.homeFarmId;
+        socket.emit('room:join', { roomId: `farm:${farmId}` }, (joinRes) => {
+          if (!joinRes.ok) {
+            clearTimeout(timer);
+            socket.disconnect();
+            reject(new Error(`[SMOKE] room:join błąd: ${joinRes.error.code}`));
+            return;
+          }
+
+          const plotId = `${farmId}:0`;
+          socket.emit('farm:plant', { plotId, cropId: 'carrot' }, (plantRes) => {
+            if (!plantRes.ok) {
+              clearTimeout(timer);
+              socket.disconnect();
+              reject(new Error(`[SMOKE] farm:plant błąd: ${plantRes.error.code}`));
+              return;
+            }
+
+            socket.emit('farm:water', { plotId }, (waterRes) => {
+              clearTimeout(timer);
+              if (!waterRes.ok) {
+                socket.disconnect();
+                reject(new Error(`[SMOKE] farm:water błąd: ${waterRes.error.code}`));
+                return;
+              }
+
+              console.log(
+                '[SMOKE] Stan po sadzeniu i podlaniu:',
+                JSON.stringify({
+                  plot: waterRes.data.plot,
+                  economy: plantRes.data.economy,
+                })
+              );
+              socket.disconnect();
+              resolve();
+            });
+          });
+        });
       });
     });
 
@@ -105,7 +138,7 @@ async function runSmoke(): Promise<void> {
     });
   });
 
-  console.log('[SMOKE] Test dymny B2 zakończony sukcesem.');
+  console.log('[SMOKE] Test dymny B4 zakończony sukcesem.');
 }
 
 runSmoke().catch((err) => {
