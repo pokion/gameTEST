@@ -21,7 +21,7 @@ function main(): void {
 
   const app = createApp(config, db);
   const httpServer = http.createServer(app);
-  const io = createSocketServer(httpServer, config, db, farmService);
+  const { io, movementLoop } = createSocketServer(httpServer, config, db, farmService);
 
   httpServer.listen(config.port, () => {
     logger.info('Serwer uruchomiony', {
@@ -38,6 +38,8 @@ function main(): void {
     shuttingDown = true;
 
     logger.info('Otrzymano sygnał zamknięcia serwera', { signal });
+
+    movementLoop.stop();
 
     io.close(() => {
       logger.info('Zamknięto serwer Socket.IO');

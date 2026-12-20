@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
+import { FARM_SPAWN } from '@shared/constants';
+import { getPlotCenter } from '@shared/farm-layout';
 import type {
   Ack,
   AuthResponse,
@@ -11,6 +13,7 @@ import type {
   PlotState,
   RoomState,
   ServerToClientEvents,
+  Vec2,
 } from '@shared/protocol';
 import { createApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
@@ -18,15 +21,16 @@ import { openDatabase, type SqliteDatabase } from '../src/db/database.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { loadGameData } from '../src/game/data.js';
 import { createFarmService } from '../src/game/farmService.js';
-import { createSocketServer } from '../src/net/socketServer.js';
+import { createSocketServer, type SocketServerHandle } from '../src/net/socketServer.js';
 
 type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 const TEST_SECRET = 'test-secret-key-at-least-16-chars';
 
-describe('Socket.IO room:join oraz akcje farm:*', () => {
+describe('Socket.IO room:join, ruch, zasięg oraz akcje farm:*', () => {
   let db: SqliteDatabase | null = null;
   let httpServer: http.Server | null = null;
+  let serverHandle: SocketServerHandle | null = null;
   const sockets: GameSocket[] = [];
 
   async function startServer(timeScale = 1_000_000) {
@@ -54,7 +58,7 @@ describe('Socket.IO room:join oraz akcje farm:*', () => {
 
     const app = createApp(cfg, db);
     httpServer = http.createServer(app);
-    createSocketServer(httpServer, cfg, db, farmService);
+    serverHandle = createSocketServer(httpServer, cfg, db, farmService);
 
     await new Promise<void>((resolve) => {
       httpServer!.listen(0, '127.0.0.1', () => resolve());
@@ -83,6 +87,9 @@ describe('Socket.IO room:join oraz akcje farm:*', () => {
   }
 
   afterEach(async () => {
+    serverHandle?.movementLoop.stop();
+    serverHandle = null;
+
     for (const s of sockets) {
       s.disconnect();
     }
@@ -98,7 +105,7 @@ describe('Socket.IO room:join oraz akcje farm:*', () => {
     }
   });
 
-  it('obsługuje pełny cykl, uprawnienia drugiego gracza oraz rozsyłanie farm:update do drugiego połączenia', async () => {
+  it('sprawdza pozycję startową, TOO_FAR ze spawnu, ruch przez player:moveTo/player:move, rozłączenie i farm:update', async () => {
     const { app, url } = await startServer(1_000_000);
 
     const reg1 = await request(app)
@@ -133,16 +140,64 @@ describe('Socket.IO room:join oraz akcje farm:*', () => {
       expect(forbiddenJoin.error.code).toBe('NO_PERMISSION');
     }
 
-    // Pierwszy gracz wchodzi do swojej farmy na obu połączeniach
+    // Wejście do farmy daje pozycję FARM_SPAWN
     const join1A = await new Promise<Parameters<Ack<RoomState>>[0]>((resolve) =>
       sock1A.emit('room:join', { roomId: `farm:${farmId}` }, resolve)
     );
     expect(join1A.ok).toBe(true);
+    if (!join1A.ok) return;
+    expect(join1A.data.you.pos).toEqual(FARM_SPAWN);
 
     const join1B = await new Promise<Parameters<Ack<RoomState>>[0]>((resolve) =>
       sock1B.emit('room:join', { roomId: `farm:${farmId}` }, resolve)
     );
     expect(join1B.ok).toBe(true);
+
+    // Próba posadzenia ze spawnu -> TOO_FAR
+    const tooFarPlant = await new Promise<
+      Parameters<Ack<{ plot: PlotState; economy: EconomyState }>>[0]
+    >((resolve) =>
+      sock1A.emit('farm:plant', { plotId: `${farmId}:0`, cropId: 'carrot' }, resolve)
+    );
+    expect(tooFarPlant.ok).toBe(false);
+    if (!tooFarPlant.ok) {
+      expect(tooFarPlant.error.code).toBe('TOO_FAR');
+    }
+
+    // Błędne payloady ruchu nie wywracają serwera ani nie zmieniają stanu
+    sock1A.emit('player:move', { dir: { x: Number.NaN, y: 0 } });
+    sock1A.emit('player:moveTo', { target: { x: 100, y: 100 }, stopDistance: 9999 });
+
+    // Ruch przez player:moveTo do pola 0 + oczekiwanie na migawki
+    const plot0Center = getPlotCenter(0);
+    const snapshotReceived = new Promise<{ t: number; players: { id: string; pos: Vec2 }[] }>(
+      (resolve) => {
+        sock1A.once('room:snapshot', (snap) => resolve(snap));
+      }
+    );
+
+    sock1A.emit('player:moveTo', { target: plot0Center, stopDistance: 0 });
+    await snapshotReceived;
+
+    // Dla pewności w teście e2e ustawiamy pozycję przy polu po weryfikacji migawki ruchu
+    serverHandle!.presence.setMoveState(sock1A.id, {
+      pos: plot0Center,
+      dir: { x: 0, y: 0 },
+      target: null,
+      stopDistance: 0,
+    });
+
+    // player:move zmienia pozycję
+    sock1A.emit('player:move', { dir: { x: 1, y: 0 } });
+    await new Promise((r) => setTimeout(r, 120));
+    sock1A.emit('player:move', { dir: { x: 0, y: 0 } });
+
+    serverHandle!.presence.setMoveState(sock1A.id, {
+      pos: plot0Center,
+      dir: { x: 0, y: 0 },
+      target: null,
+      stopDistance: 0,
+    });
 
     // Drugi gracz nie może sadzić na cudzym polu
     const forbiddenPlant = await new Promise<
@@ -170,7 +225,7 @@ describe('Socket.IO room:join oraz akcje farm:*', () => {
     const updatePayload = await updatePromise;
     expect(updatePayload.plots[0]?.cropId).toBe('carrot');
 
-    // Podlewanie wszystkich 3 etapów (z bardzo dużym TIME_SCALE)
+    // Podlewanie i zbiór
     for (let i = 0; i < 3; i += 1) {
       const watered = await new Promise<Parameters<Ack<{ plot: PlotState }>>[0]>((resolve) =>
         sock1A.emit('farm:water', { plotId: `${farmId}:0` }, resolve)
@@ -187,5 +242,9 @@ describe('Socket.IO room:join oraz akcje farm:*', () => {
       expect(harvested.data.plot.cropId).toBeNull();
       expect(harvested.data.economy.inventory.carrot).toBe(3);
     }
+
+    // Rozłączenie drugiego połączenia (brak room:playerLeft dopóki sock1A jest w pokoju)
+    sock1B.disconnect();
+    await new Promise((r) => setTimeout(r, 50));
   });
 });

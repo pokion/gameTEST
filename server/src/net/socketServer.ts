@@ -8,7 +8,9 @@ import { logger } from '../logger.js';
 import { createSocketAuthMiddleware, type SocketData } from './auth.js';
 import { registerFarmHandler } from './handlers/farmHandler.js';
 import { registerMeHandler } from './handlers/meHandler.js';
+import { registerMoveHandler } from './handlers/moveHandler.js';
 import { registerRoomHandler } from './handlers/roomHandler.js';
+import { createMovementLoop, type MovementLoop } from './movementLoop.js';
 import { PresenceRegistry } from './presence.js';
 
 export type GameSocketServer = Server<
@@ -18,12 +20,18 @@ export type GameSocketServer = Server<
   SocketData
 >;
 
+export interface SocketServerHandle {
+  io: GameSocketServer;
+  presence: PresenceRegistry;
+  movementLoop: MovementLoop;
+}
+
 export function createSocketServer(
   httpServer: HttpServer,
   appConfig: AppConfig,
   db: SqliteDatabase,
   farmService: FarmService
-): GameSocketServer {
+): SocketServerHandle {
   const io: GameSocketServer = new Server(httpServer, {
     cors: {
       origin: appConfig.clientOrigin,
@@ -32,19 +40,26 @@ export function createSocketServer(
   });
 
   const presence = new PresenceRegistry();
+  const movementLoop = createMovementLoop({ presence, io });
 
   io.use(createSocketAuthMiddleware(appConfig.jwtSecret));
 
   io.on('connection', (socket) => {
+    const userId = socket.data.userId;
+    if (userId) {
+      void socket.join(`user:${userId}`);
+    }
+
     logger.info('Klient połączony z Socket.IO', {
       socketId: socket.id,
-      userId: socket.data.userId,
+      userId,
       remoteAddress: socket.handshake.address,
     });
 
     registerMeHandler(socket, db);
     registerRoomHandler(socket, db, presence);
-    registerFarmHandler(socket, io, farmService);
+    registerMoveHandler(socket, presence);
+    registerFarmHandler(socket, io, farmService, presence, db);
 
     socket.on('disconnect', (reason) => {
       const left = presence.leaveSocket(socket.id);
@@ -60,5 +75,7 @@ export function createSocketServer(
     });
   });
 
-  return io;
+  movementLoop.start();
+
+  return { io, presence, movementLoop };
 }

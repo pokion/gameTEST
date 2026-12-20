@@ -1,3 +1,4 @@
+import { FARM_SPAWN } from '@shared/constants';
 import type { RoomId, RoomState } from '@shared/protocol';
 import type { SqliteDatabase } from '../../db/database.js';
 import { getFarmById, getPlotsByFarmId } from '../../db/repositories/farmRepo.js';
@@ -77,33 +78,28 @@ export function registerRoomHandler(
       }
 
       const previousRoomId = presence.getRoomId(socket.id);
+      const wasUserAlreadyInTargetRoom = presence.hasUserInRoom(roomId, userId);
+
       if (previousRoomId && previousRoomId !== roomId) {
         void socket.leave(previousRoomId);
       }
 
       void socket.join(roomId);
 
-      const startPos = { x: 0, y: 0 };
-      const joined = presence.joinRoom(socket.id, userId, profile.username, roomId, startPos);
+      const joined = presence.joinRoom(socket.id, userId, profile.username, roomId, FARM_SPAWN);
 
       if (joined.previousRoomId && joined.previousRoomId !== roomId && joined.leftUser) {
         socket.to(joined.previousRoomId).emit('room:playerLeft', { id: userId });
       }
 
+      const currentPos = { ...joined.entry.move.pos };
       const players = presence.getOtherPlayersInRoom(roomId, userId);
-      if (!players.some((p) => p.id === userId) && !presence.hasUserInRoom(roomId, userId)) {
-        // już dodany w presence
-      }
 
-      const wasAlreadyInRoom =
-        joined.previousRoomId === roomId ||
-        players.some((p) => p.id === userId);
-
-      if (!wasAlreadyInRoom) {
+      if (!wasUserAlreadyInTargetRoom) {
         socket.to(roomId).emit('room:playerJoined', {
           id: userId,
           name: profile.username,
-          pos: startPos,
+          pos: currentPos,
         });
       }
 
@@ -116,7 +112,7 @@ export function registerRoomHandler(
         you: {
           id: userId,
           name: profile.username,
-          pos: startPos,
+          pos: currentPos,
         },
         players,
         farm: {

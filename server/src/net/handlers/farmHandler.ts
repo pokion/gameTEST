@@ -1,7 +1,10 @@
 import type { RoomId } from '@shared/protocol';
+import { getPlotWithOwner } from '../../db/repositories/farmRepo.js';
+import type { SqliteDatabase } from '../../db/database.js';
 import type { FarmService } from '../../game/farmService.js';
 import { logger } from '../../logger.js';
 import type { AuthenticatedSocket } from '../auth.js';
+import type { PresenceRegistry } from '../presence.js';
 import type { GameSocketServer } from '../socketServer.js';
 
 const RATE_LIMIT_WINDOW_MS = 1000;
@@ -31,9 +34,22 @@ function isNonEmptyString(value: unknown): value is string {
 export function registerFarmHandler(
   socket: AuthenticatedSocket,
   io: GameSocketServer,
-  farmService: FarmService
+  farmService: FarmService,
+  presence: PresenceRegistry,
+  db: SqliteDatabase
 ): void {
   const allowAction = createActionRateLimiter();
+
+  function checkPlotOwnershipBeforePresence(userId: string, plotId: string) {
+    const row = getPlotWithOwner(db, plotId);
+    if (!row) {
+      return { ok: false as const, code: 'INVALID_PAYLOAD' as const };
+    }
+    if (row.ownerId !== userId) {
+      return { ok: false as const, code: 'NO_PERMISSION' as const };
+    }
+    return { ok: true as const };
+  }
 
   socket.on('farm:plant', (payload, ack) => {
     if (typeof ack !== 'function') return;
@@ -60,7 +76,19 @@ export function registerFarmHandler(
     }
 
     try {
-      const result = farmService.plant(userId, payload.plotId, payload.cropId);
+      const ownerCheck = checkPlotOwnershipBeforePresence(userId, payload.plotId);
+      if (!ownerCheck.ok) {
+        ack({ ok: false, error: { code: ownerCheck.code } });
+        return;
+      }
+
+      const playerPos = presence.getPosition(socket.id);
+      if (!playerPos) {
+        ack({ ok: false, error: { code: 'INVALID_STATE', message: 'Gracz nie jest w pokoju.' } });
+        return;
+      }
+
+      const result = farmService.plant(userId, payload.plotId, payload.cropId, playerPos);
       if (!result.ok) {
         ack({ ok: false, error: { code: result.code } });
         return;
@@ -68,6 +96,7 @@ export function registerFarmHandler(
 
       const roomId: RoomId = `farm:${result.value.farmId}`;
       io.to(roomId).emit('farm:update', { plots: [result.value.plot] });
+      io.to(`user:${userId}`).emit('economy:update', { economy: result.value.economy });
 
       ack({
         ok: true,
@@ -105,7 +134,19 @@ export function registerFarmHandler(
     }
 
     try {
-      const result = farmService.water(userId, payload.plotId);
+      const ownerCheck = checkPlotOwnershipBeforePresence(userId, payload.plotId);
+      if (!ownerCheck.ok) {
+        ack({ ok: false, error: { code: ownerCheck.code } });
+        return;
+      }
+
+      const playerPos = presence.getPosition(socket.id);
+      if (!playerPos) {
+        ack({ ok: false, error: { code: 'INVALID_STATE', message: 'Gracz nie jest w pokoju.' } });
+        return;
+      }
+
+      const result = farmService.water(userId, payload.plotId, playerPos);
       if (!result.ok) {
         ack({ ok: false, error: { code: result.code } });
         return;
@@ -149,7 +190,19 @@ export function registerFarmHandler(
     }
 
     try {
-      const result = farmService.harvest(userId, payload.plotId);
+      const ownerCheck = checkPlotOwnershipBeforePresence(userId, payload.plotId);
+      if (!ownerCheck.ok) {
+        ack({ ok: false, error: { code: ownerCheck.code } });
+        return;
+      }
+
+      const playerPos = presence.getPosition(socket.id);
+      if (!playerPos) {
+        ack({ ok: false, error: { code: 'INVALID_STATE', message: 'Gracz nie jest w pokoju.' } });
+        return;
+      }
+
+      const result = farmService.harvest(userId, payload.plotId, playerPos);
       if (!result.ok) {
         ack({ ok: false, error: { code: result.code } });
         return;
@@ -157,6 +210,7 @@ export function registerFarmHandler(
 
       const roomId: RoomId = `farm:${result.value.farmId}`;
       io.to(roomId).emit('farm:update', { plots: [result.value.plot] });
+      io.to(`user:${userId}`).emit('economy:update', { economy: result.value.economy });
 
       ack({
         ok: true,

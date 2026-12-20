@@ -1,4 +1,6 @@
-import type { EconomyState, PlotState } from '@shared/protocol';
+import { INTERACT_RANGE_TOLERANCE } from '@shared/constants';
+import { isInInteractRange } from '@shared/farm-layout';
+import type { EconomyState, PlotState, Vec2 } from '@shared/protocol';
 import type { SqliteDatabase } from '../db/database.js';
 import {
   adjustInventoryItem,
@@ -34,9 +36,14 @@ export interface HarvestActionResult {
 }
 
 export interface FarmService {
-  plant: (userId: string, plotId: string, cropId: string) => Result<PlantActionResult>;
-  water: (userId: string, plotId: string) => Result<WaterActionResult>;
-  harvest: (userId: string, plotId: string) => Result<HarvestActionResult>;
+  plant: (
+    userId: string,
+    plotId: string,
+    cropId: string,
+    playerPos: Vec2
+  ) => Result<PlantActionResult>;
+  water: (userId: string, plotId: string, playerPos: Vec2) => Result<WaterActionResult>;
+  harvest: (userId: string, plotId: string, playerPos: Vec2) => Result<HarvestActionResult>;
 }
 
 const PLOT_ID_REGEX = /^[^:\s]+:\d+$/;
@@ -49,7 +56,12 @@ export function createFarmService(
   const timeScale = options.timeScale ?? 1;
   const { gameData } = options;
 
-  function plant(userId: string, plotId: string, cropId: string): Result<PlantActionResult> {
+  function plant(
+    userId: string,
+    plotId: string,
+    cropId: string,
+    playerPos: Vec2
+  ): Result<PlantActionResult> {
     if (!PLOT_ID_REGEX.test(plotId)) {
       return { ok: false, code: 'INVALID_PAYLOAD' };
     }
@@ -69,6 +81,10 @@ export function createFarmService(
 
       if (plotRow.ownerId !== userId) {
         return { ok: false, code: 'NO_PERMISSION' };
+      }
+
+      if (!isInInteractRange(playerPos, plotRow.plot.index, INTERACT_RANGE_TOLERANCE)) {
+        return { ok: false, code: 'TOO_FAR' };
       }
 
       const planted = plantPlot(plotRow.plot, crop, now);
@@ -94,7 +110,7 @@ export function createFarmService(
     })();
   }
 
-  function water(userId: string, plotId: string): Result<WaterActionResult> {
+  function water(userId: string, plotId: string, playerPos: Vec2): Result<WaterActionResult> {
     if (!PLOT_ID_REGEX.test(plotId)) {
       return { ok: false, code: 'INVALID_PAYLOAD' };
     }
@@ -109,6 +125,10 @@ export function createFarmService(
 
       if (plotRow.ownerId !== userId) {
         return { ok: false, code: 'NO_PERMISSION' };
+      }
+
+      if (!isInInteractRange(playerPos, plotRow.plot.index, INTERACT_RANGE_TOLERANCE)) {
+        return { ok: false, code: 'TOO_FAR' };
       }
 
       const crop = plotRow.plot.cropId ? gameData.getCrop(plotRow.plot.cropId) : undefined;
@@ -129,7 +149,11 @@ export function createFarmService(
     })();
   }
 
-  function harvest(userId: string, plotId: string): Result<HarvestActionResult> {
+  function harvest(
+    userId: string,
+    plotId: string,
+    playerPos: Vec2
+  ): Result<HarvestActionResult> {
     if (!PLOT_ID_REGEX.test(plotId)) {
       return { ok: false, code: 'INVALID_PAYLOAD' };
     }
@@ -144,6 +168,10 @@ export function createFarmService(
 
       if (plotRow.ownerId !== userId) {
         return { ok: false, code: 'NO_PERMISSION' };
+      }
+
+      if (!isInInteractRange(playerPos, plotRow.plot.index, INTERACT_RANGE_TOLERANCE)) {
+        return { ok: false, code: 'TOO_FAR' };
       }
 
       const crop = plotRow.plot.cropId ? gameData.getCrop(plotRow.plot.cropId) : undefined;
