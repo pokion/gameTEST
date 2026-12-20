@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config } from '../config.js';
 import { logger } from '../logger.js';
-import { openDatabase, type SqliteDatabase } from './database.js';
+import type { SqliteDatabase } from './database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,21 +63,4 @@ export function runMigrations(
   }
 
   return { applied, skipped };
-}
-
-const isDirectExecution =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === path.resolve(__filename);
-
-if (isDirectExecution) {
-  const db = openDatabase(config.dbPath);
-  try {
-    const result = runMigrations(db);
-    logger.info('Migracje zakończone', {
-      appliedCount: result.applied.length,
-      skippedCount: result.skipped.length,
-    });
-  } finally {
-    db.close();
-  }
 }

@@ -4,8 +4,11 @@ export interface AppConfig {
   port: number;
   dbPath: string;
   jwtSecret: string;
+  jwtExpiresIn: string;
   clientOrigin: string;
   timeScale: number;
+  authRateLimitMax: number;
+  authRateLimitDisabled: boolean;
 }
 
 function parsePort(raw: string | undefined): number {
@@ -26,9 +29,26 @@ function parseTimeScale(raw: string | undefined): number {
   return value;
 }
 
+function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
+  if (!raw || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`Nieprawidłowa wartość ${name}: "${raw}"`);
+  }
+  return value;
+}
+
+function parseBoolean(raw: string | undefined): boolean {
+  if (!raw) return false;
+  return raw.trim().toLowerCase() === 'true' || raw.trim() === '1';
+}
+
 function requireJwtSecret(raw: string | undefined): string {
   if (!raw || raw.trim() === '') {
     throw new Error('Brak wymaganej zmiennej środowiskowej JWT_SECRET');
+  }
+  if (raw.length < 16) {
+    throw new Error('JWT_SECRET musi mieć co najmniej 16 znaków');
   }
   return raw;
 }
@@ -38,8 +58,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: parsePort(env.PORT),
     dbPath: env.DB_PATH && env.DB_PATH.trim() !== '' ? env.DB_PATH : './data/game.sqlite',
     jwtSecret: requireJwtSecret(env.JWT_SECRET),
+    jwtExpiresIn: env.JWT_EXPIRES_IN && env.JWT_EXPIRES_IN.trim() !== '' ? env.JWT_EXPIRES_IN : '7d',
     clientOrigin: env.CLIENT_ORIGIN && env.CLIENT_ORIGIN.trim() !== '' ? env.CLIENT_ORIGIN : 'http://localhost:5173',
     timeScale: parseTimeScale(env.TIME_SCALE),
+    authRateLimitMax: parsePositiveInt(env.AUTH_RATE_LIMIT_MAX, 20, 'AUTH_RATE_LIMIT_MAX'),
+    authRateLimitDisabled: parseBoolean(env.AUTH_RATE_LIMIT_DISABLED),
   };
 }
 

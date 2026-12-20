@@ -14,7 +14,10 @@ export type ErrorCode =
   | 'UNKNOWN_ITEM'
   | 'UNKNOWN_ROOM'
   | 'RATE_LIMITED'
-  | 'INTERNAL';
+  | 'INTERNAL'
+  | 'INVALID_STATE'
+  | 'USERNAME_TAKEN'
+  | 'INVALID_CREDENTIALS';
 
 export interface ActionError {
   code: ErrorCode;

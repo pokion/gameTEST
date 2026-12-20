@@ -10,9 +10,9 @@ function main(): void {
   const db = openDatabase(config.dbPath);
   runMigrations(db);
 
-  const app = createApp(config);
+  const app = createApp(config, db);
   const httpServer = http.createServer(app);
-  const io = createSocketServer(httpServer, config);
+  const io = createSocketServer(httpServer, config, db);
 
   httpServer.listen(config.port, () => {
     logger.info('Serwer uruchomiony', {

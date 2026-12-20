@@ -1,9 +1,11 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
 import { PROTOCOL_VERSION } from '@shared/constants';
+import { createAuthRouter } from './auth/authRoutes.js';
 import type { AppConfig } from './config.js';
+import type { SqliteDatabase } from './db/database.js';
 
-export function createApp(appConfig: AppConfig): Express {
+export function createApp(appConfig: AppConfig, db: SqliteDatabase): Express {
   const app = express();
 
   app.use(
@@ -20,6 +22,16 @@ export function createApp(appConfig: AppConfig): Express {
       protocol: PROTOCOL_VERSION,
     });
   });
+
+  app.use(
+    '/api',
+    createAuthRouter(db, {
+      jwtSecret: appConfig.jwtSecret,
+      jwtExpiresIn: appConfig.jwtExpiresIn,
+      rateLimitMax: appConfig.authRateLimitMax,
+      rateLimitDisabled: appConfig.authRateLimitDisabled,
+    })
+  );
 
   return app;
 }

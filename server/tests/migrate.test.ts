@@ -1,20 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../src/db/database.js';
 import { runMigrations } from '../src/db/migrate.js';
 
 describe('migracje bazy danych SQLite', () => {
-  let db: SqliteDatabase | null = null;
+  let db: SqliteDatabase;
+
+  beforeEach(() => {
+    db = openDatabase(':memory:');
+  });
 
   afterEach(() => {
-    if (db) {
-      db.close();
-      db = null;
-    }
+    db.close();
   });
 
   it('tworzy wszystkie wymagane tabele na bazie w pamięci i jest idempotentna', () => {
-    db = openDatabase(':memory:');
-
     const firstRun = runMigrations(db);
     expect(firstRun.applied).toContain('001_init.sql');
 
@@ -43,7 +42,6 @@ describe('migracje bazy danych SQLite', () => {
   });
 
   it('odrzuca ujemne saldo w tabeli wallets przez warunek CHECK (coins >= 0)', () => {
-    db = openDatabase(':memory:');
     runMigrations(db);
 
     const now = Date.now();
@@ -57,7 +55,6 @@ describe('migracje bazy danych SQLite', () => {
   });
 
   it('egzekwuje klucze obce oraz unikalność (farm_id, idx) i username bez rozróżniania wielkości liter', () => {
-    db = openDatabase(':memory:');
     runMigrations(db);
 
     const now = Date.now();
