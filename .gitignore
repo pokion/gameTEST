@@ -3,3 +3,4 @@
 *.sqlite
 /dist
 /server/node_modules
+/client/node_modules
