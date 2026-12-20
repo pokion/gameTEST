@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'INTERNAL'
   | 'INVALID_STATE'
+  | 'TOO_FAR'
   | 'USERNAME_TAKEN'
   | 'INVALID_CREDENTIALS';
 
@@ -75,7 +76,8 @@ export interface RoomState {
 export interface ClientToServerEvents {
   'me:get': (ack: Ack<{ userId: string; name: string; homeFarmId: string; economy: EconomyState }>) => void;
   'room:join': (p: { roomId: RoomId }, ack: Ack<RoomState>) => void;
-  'player:move': (p: { dir: Vec2 }) => void;   // wektor znormalizowany, {0,0} = stop
+  'player:move': (p: { dir: Vec2 }) => void; // wektor znormalizowany, {0,0} = stop
+  'player:moveTo': (p: { target: Vec2; stopDistance?: number }) => void; // idź do punktu i zatrzymaj się stopDistance przed nim
   'farm:plant': (p: { plotId: string; cropId: string }, ack: Ack<{ plot: PlotState; economy: EconomyState }>) => void;
   'farm:water': (p: { plotId: string }, ack: Ack<{ plot: PlotState }>) => void;
   'farm:harvest': (p: { plotId: string }, ack: Ack<{ plot: PlotState; economy: EconomyState }>) => void;
@@ -87,5 +89,6 @@ export interface ServerToClientEvents {
   'room:playerJoined': (p: PlayerState) => void;
   'room:playerLeft': (p: { id: string }) => void;
   'room:snapshot': (p: { t: number; players: { id: string; pos: Vec2 }[] }) => void;
-  'farm:update': (p: { plots: PlotState[] }) => void;   // do wszystkich w pokoju farmy
+  'farm:update': (p: { plots: PlotState[] }) => void; // do wszystkich w pokoju farmy
+  'economy:update': (p: { economy: EconomyState }) => void; // do wszystkich połączeń tego użytkownika
 }

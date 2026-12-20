@@ -77,6 +77,7 @@ export class MockConnection implements GameConnection {
     'room:playerJoined': new Set(),
     'room:playerLeft': new Set(),
     'room:snapshot': new Set(),
+    'economy:update': new Set(),
   };
 
   constructor(options: MockConnectionOptions = {}) {
