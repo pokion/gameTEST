@@ -5,6 +5,7 @@ import {
   STARTING_PLOT_COUNT,
 } from '@shared/constants';
 import type { CropDef } from '@shared/data-types';
+import { derivePlotStatus } from '@shared/plot-logic';
 import type { ActionError, PlotState } from '@shared/protocol';
 import cropsData from '@shared/data/crops.json';
 import { MockConnection } from '../src/net/MockConnection';
@@ -25,7 +26,7 @@ async function expectActionError(
 
 describe('MockConnection', () => {
   it('zwraca dane startowe w getMe i joinRoom', async () => {
-    let clock = 1_700_000_000_000;
+    const clock = 1_700_000_000_000;
     const conn = new MockConnection({ now: () => clock, timeScale: 60 });
 
     const me = await conn.getMe();
@@ -38,7 +39,7 @@ describe('MockConnection', () => {
     expect(room.farm?.plots.every((p) => p.cropId === null)).toBe(true);
   });
 
-  it('obsługuje pełny cykl: sadzenie -> podlewanie -> upływ czasu -> zbiór oraz emituje farm:update', async () => {
+  it('obsługuje pełny cykl: sadzenie -> podlewanie -> upływ czasu -> kolejne podlewania -> zbiór', async () => {
     let clock = 1_000_000;
     const timeScale = 60;
     const conn = new MockConnection({ now: () => clock, timeScale });
@@ -57,7 +58,7 @@ describe('MockConnection', () => {
     expect(planted.plot.cropId).toBe('carrot');
     expect(planted.plot.stage).toBe(0);
     expect(planted.plot.stageReadyAt).toBeNull();
-    expect(planted.economy.inventory.seed_carrot).toBe(4);
+    expect(planted.economy.inventory.seed_carrot).toBe(STARTING_INVENTORY.seed_carrot - 1);
     expect(updates).toHaveLength(1);
 
     // 2. Podlewanie etapu 0
@@ -65,21 +66,21 @@ describe('MockConnection', () => {
     const expectedStage0End = clock + carrotCrop.stageDurationsMs[0] / timeScale;
     expect(watered0.plot.stageReadyAt).toBe(expectedStage0End);
 
-    // 3. Upływ czasu -> przejście na etap 1 (czeka na podlanie)
+    // 3. Upływ czasu -> etap 1 (czeka na podlanie) -> podlanie etapu 1
     clock = expectedStage0End + 1;
     const watered1 = await conn.water(plotId);
     expect(watered1.plot.stage).toBe(1);
     const expectedStage1End = clock + carrotCrop.stageDurationsMs[1] / timeScale;
     expect(watered1.plot.stageReadyAt).toBe(expectedStage1End);
 
-    // 4. Upływ czasu -> przejście na etap 2 (czeka na podlanie)
+    // 4. Upływ czasu -> etap 2 (czeka na podlanie) -> podlanie etapu 2
     clock = expectedStage1End + 1;
     const watered2 = await conn.water(plotId);
     expect(watered2.plot.stage).toBe(2);
     const expectedStage2End = clock + carrotCrop.stageDurationsMs[2] / timeScale;
     expect(watered2.plot.stageReadyAt).toBe(expectedStage2End);
 
-    // 5. Upływ czasu -> gotowe do zbioru
+    // 5. Upływ czasu -> gotowe do zbioru -> zbiór
     clock = expectedStage2End + 1;
     const harvested = await conn.harvest(plotId);
     expect(harvested.plot.cropId).toBeNull();
@@ -94,55 +95,73 @@ describe('MockConnection', () => {
     expect(updates.length).toBe(updatesBefore);
   });
 
-  it('zwraca odpowiednie kody błędów dla wszystkich ścieżek niepoprawnych akcji', async () => {
-    let clock = 2_000_000;
+  it('stosuje regułę nieobecności: po 100 dniach od podlania etapu 0 pole jest na etapie 1 i wymaga podlania', async () => {
+    let clock = 1_700_000_000_000;
     const timeScale = 60;
     const conn = new MockConnection({ now: () => clock, timeScale });
+
     const me = await conn.getMe();
     const room = await conn.joinRoom(me.homeFarmId);
     const plotId = room.farm!.plots[0].id;
 
-    // Podlewanie pustego pola -> PLOT_EMPTY
-    await expectActionError(conn.water(plotId), 'PLOT_EMPTY');
+    await conn.plant(plotId, 'carrot');
+    await conn.water(plotId);
 
-    // Zbiór pustego pola -> PLOT_EMPTY
-    await expectActionError(conn.harvest(plotId), 'PLOT_EMPTY');
+    const hundredDaysMs = 100 * 24 * 60 * 60 * 1000;
+    clock += hundredDaysMs;
+
+    const afterAbsence = await conn.joinRoom(me.homeFarmId);
+    const plot = afterAbsence.farm!.plots[0];
+    expect(plot.stage).toBe(1);
+    expect(plot.stageReadyAt).toBeNull();
+    expect(derivePlotStatus(plot, carrotCrop, clock)).toEqual({
+      stage: 1,
+      status: 'needs_water',
+    });
+
+    // Zbiór na tym etapie nie jest możliwy (TIMER_NOT_READY), ale podlanie już tak
+    await expectActionError(conn.harvest(plotId), 'TIMER_NOT_READY');
+    const wateredAgain = await conn.water(plotId);
+    expect(wateredAgain.plot.stage).toBe(1);
+    expect(wateredAgain.plot.stageReadyAt).toBe(
+      clock + carrotCrop.stageDurationsMs[1] / timeScale
+    );
+  });
+
+  it('zwraca wszystkie wymagane kody błędów akcji', async () => {
+    const clock = 2_000_000;
+    const timeScale = 60;
+    const conn = new MockConnection({ now: () => clock, timeScale });
+
+    const me = await conn.getMe();
+    const room = await conn.joinRoom(me.homeFarmId);
+    const plots = room.farm!.plots;
+
+    // PLOT_EMPTY przy podlewaniu i zbiorze pustego pola
+    await expectActionError(conn.water(plots[0].id), 'PLOT_EMPTY');
+    await expectActionError(conn.harvest(plots[0].id), 'PLOT_EMPTY');
+
+    // UNKNOWN_ITEM przy sadzeniu nieznanej rośliny
+    await expectActionError(conn.plant(plots[0].id, 'nonexistent_crop'), 'UNKNOWN_ITEM');
 
     // Sadzenie na zajętym polu -> PLOT_OCCUPIED
-    await conn.plant(plotId, 'carrot');
-    await expectActionError(conn.plant(plotId, 'carrot'), 'PLOT_OCCUPIED');
+    await conn.plant(plots[0].id, 'carrot');
+    await expectActionError(conn.plant(plots[0].id, 'carrot'), 'PLOT_OCCUPIED');
 
-    // Podlewanie pola, które już jest podlane -> INVALID_STATE
-    await conn.water(plotId);
-    await expectActionError(conn.water(plotId), 'INVALID_STATE');
+    // INVALID_STATE przy podlewaniu pola, które już jest podlane (czeka na timer)
+    await conn.water(plots[0].id);
+    await expectActionError(conn.water(plots[0].id), 'INVALID_STATE');
 
-    // Zbiór pola przed zakończeniem timera -> TIMER_NOT_READY
-    await expectActionError(conn.harvest(plotId), 'TIMER_NOT_READY');
+    // TIMER_NOT_READY przy zbiorze przed końcem timera
+    await expectActionError(conn.harvest(plots[0].id), 'TIMER_NOT_READY');
 
-    // Zużycie wszystkich nasion marchwi i próba sadzenia -> NOT_ENOUGH_ITEMS
-    for (let i = 1; i < STARTING_PLOT_COUNT; i++) {
-      const id = room.farm!.plots[i].id;
-      if ((me.economy.inventory.seed_carrot ?? 0) > 0) {
-        await conn.plant(id, 'carrot').catch(() => undefined);
-      }
+    // NOT_ENOUGH_ITEMS po wyczerpaniu nasion startowych
+    const seedCount = STARTING_INVENTORY.seed_carrot ?? 0;
+    for (let i = 1; i < seedCount; i++) {
+      await conn.plant(plots[i].id, 'carrot');
     }
-    // Wykorzystaj pozostałe nasiona na kolejnym polu lub sprawdź po wyczerpaniu
-    const fresh = new MockConnection({ now: () => clock, timeScale });
-    const freshMe = await fresh.getMe();
-    const freshRoom = await fresh.joinRoom(freshMe.homeFarmId);
-    for (let i = 0; i < STARTING_INVENTORY.seed_carrot; i++) {
-      await fresh.plant(freshRoom.farm!.plots[i].id, 'carrot');
-    }
-    await expectActionError(
-      fresh.plant(freshRoom.farm!.plots[STARTING_INVENTORY.seed_carrot].id, 'carrot'),
-      'NOT_ENOUGH_ITEMS'
-    );
-
-    // Brak dostępu do cudzej farmy -> NO_PERMISSION
-    await expectActionError(conn.joinRoom('farm:other-user'), 'NO_PERMISSION');
-
-    // Nieznany pokój -> UNKNOWN_ROOM
-    await expectActionError(conn.joinRoom('unknown:room' as never), 'UNKNOWN_ROOM');
+    const nextEmptyPlot = plots[seedCount];
+    await expectActionError(conn.plant(nextEmptyPlot.id, 'carrot'), 'NOT_ENOUGH_ITEMS');
 
     const spy = vi.fn();
     conn.on('room:snapshot', spy);

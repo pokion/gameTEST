@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { STARTING_COINS } from '@shared/constants';
-import { SERVER_URL, USE_MOCK } from '../env';
-import { BootScene } from './BootScene';
-import { FarmScene } from './FarmScene';
+import { SERVER_URL, USE_MOCK } from './env';
+import { BootScene } from './scenes/BootScene';
+import { FarmScene } from './scenes/FarmScene';
 
 console.log('[Farma w mieście] STARTING_COINS:', STARTING_COINS, {
   SERVER_URL,
