@@ -60,6 +60,10 @@ export class SocketConnection implements GameConnection {
     return Promise.resolve();
   }
 
+  moveTo(target: Vec2, stopDistance?: number): void {
+    this.socket.emit('player:moveTo', { target, stopDistance });
+  }
+
   plant(
     plotId: string,
     cropId: string

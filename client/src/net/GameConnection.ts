@@ -31,6 +31,7 @@ export interface GameConnection {
   getMe(): Promise<MeResponse>;
   joinRoom(roomId: RoomId): Promise<RoomState>;
   movePlayer(dir: Vec2): Promise<void>;
+  moveTo(target: Vec2, stopDistance?: number): void;
   plant(plotId: string, cropId: string): Promise<{ plot: PlotState; economy: EconomyState }>;
   water(plotId: string): Promise<{ plot: PlotState }>;
   harvest(plotId: string): Promise<{ plot: PlotState; economy: EconomyState }>;

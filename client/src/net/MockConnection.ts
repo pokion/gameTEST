@@ -1,9 +1,15 @@
 import {
+  FARM_SPAWN,
+  INTERACT_RANGE_TOLERANCE,
+  MOVE_TICK_HZ,
   STARTING_COINS,
   STARTING_INVENTORY,
   STARTING_PLOT_COUNT,
+  WALK_STOP_DISTANCE,
 } from '@shared/constants';
 import type { CropDef, ItemDef } from '@shared/data-types';
+import { isInInteractRange } from '@shared/farm-layout';
+import { normalizeDir, stepMove, type MoveState } from '@shared/movement';
 import { derivePlotStatus } from '@shared/plot-logic';
 import type {
   ActionError,
@@ -26,9 +32,18 @@ import type {
   ServerEventName,
 } from './GameConnection';
 
+export type IntervalHandle = ReturnType<typeof setInterval>;
+
+export interface MockIntervalScheduler {
+  setInterval(fn: () => void, ms: number): IntervalHandle;
+  clearInterval(handle: IntervalHandle): void;
+}
+
 export interface MockConnectionOptions {
   now?: () => number;
   timeScale?: number;
+  scheduler?: MockIntervalScheduler;
+  autoStartTick?: boolean;
 }
 
 const CROPS_BY_ID = new Map<string, CropDef>(
@@ -59,6 +74,7 @@ function fail(code: ActionError['code'], message?: string): never {
 export class MockConnection implements GameConnection {
   private readonly nowFn: () => number;
   private readonly timeScale: number;
+  private readonly scheduler: MockIntervalScheduler;
 
   private readonly userId = 'mock-user-1';
   private readonly userName = 'Gracz';
@@ -68,7 +84,16 @@ export class MockConnection implements GameConnection {
   private coins: number = STARTING_COINS;
   private inventory: Inventory = cloneInventory(STARTING_INVENTORY);
   private plots: PlotState[];
-  private playerPos: Vec2 = { x: 480, y: 270 };
+
+  private moveState: MoveState = {
+    pos: { x: FARM_SPAWN.x, y: FARM_SPAWN.y },
+    dir: { x: 0, y: 0 },
+    target: null,
+    stopDistance: WALK_STOP_DISTANCE,
+  };
+
+  private tickHandle: IntervalHandle | null = null;
+  private lastTickTime: number;
 
   private readonly listeners: {
     [K in ServerEventName]: Set<ServerEventHandler<K>>;
@@ -86,6 +111,12 @@ export class MockConnection implements GameConnection {
       options.timeScale !== undefined && options.timeScale > 0
         ? options.timeScale
         : 60;
+    this.scheduler = options.scheduler ?? {
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (handle) => clearInterval(handle),
+    };
+
+    this.lastTickTime = this.nowFn();
 
     this.plots = Array.from({ length: STARTING_PLOT_COUNT }, (_, index) => ({
       id: `${this.farmId}:${index}`,
@@ -94,6 +125,45 @@ export class MockConnection implements GameConnection {
       stage: 0,
       stageReadyAt: null,
     }));
+
+    const autoStart = options.autoStartTick ?? true;
+    if (autoStart) {
+      this.startTick();
+    }
+  }
+
+  startTick(): void {
+    if (this.tickHandle !== null) return;
+    const intervalMs = 1000 / MOVE_TICK_HZ;
+    this.lastTickTime = this.nowFn();
+    this.tickHandle = this.scheduler.setInterval(() => {
+      const now = this.nowFn();
+      const dtMs = now - this.lastTickTime;
+      this.lastTickTime = now;
+      this.stepSimulation(dtMs, now);
+    }, intervalMs);
+  }
+
+  stepSimulation(dtMs: number, serverTime: number = this.nowFn()): void {
+    const prevX = this.moveState.pos.x;
+    const prevY = this.moveState.pos.y;
+
+    this.moveState = stepMove(this.moveState, dtMs);
+
+    const moved =
+      this.moveState.pos.x !== prevX || this.moveState.pos.y !== prevY;
+
+    if (moved) {
+      this.emit('room:snapshot', {
+        t: serverTime,
+        players: [
+          {
+            id: this.userId,
+            pos: { x: this.moveState.pos.x, y: this.moveState.pos.y },
+          },
+        ],
+      });
+    }
   }
 
   private getEconomy(): EconomyState {
@@ -127,6 +197,10 @@ export class MockConnection implements GameConnection {
     this.emit('farm:update', { plots: clonePlots(this.plots) });
   }
 
+  private emitEconomyUpdate(): void {
+    this.emit('economy:update', { economy: this.getEconomy() });
+  }
+
   private normalizePlots(now: number): boolean {
     let changed = false;
 
@@ -157,6 +231,18 @@ export class MockConnection implements GameConnection {
     return plot;
   }
 
+  private ensurePlotInRange(plot: PlotState): void {
+    if (
+      !isInInteractRange(
+        this.moveState.pos,
+        plot.index,
+        INTERACT_RANGE_TOLERANCE
+      )
+    ) {
+      fail('TOO_FAR', 'Podejdź bliżej pola.');
+    }
+  }
+
   async getMe(): Promise<MeResponse> {
     return {
       userId: this.userId,
@@ -181,7 +267,7 @@ export class MockConnection implements GameConnection {
     const you: PlayerState = {
       id: this.userId,
       name: this.userName,
-      pos: { ...this.playerPos },
+      pos: { x: this.moveState.pos.x, y: this.moveState.pos.y },
     };
 
     const roomState: RoomState = {
@@ -199,9 +285,21 @@ export class MockConnection implements GameConnection {
   }
 
   async movePlayer(dir: Vec2): Promise<void> {
-    this.playerPos = {
-      x: this.playerPos.x + dir.x,
-      y: this.playerPos.y + dir.y,
+    const normalized = normalizeDir(dir);
+    const hasInput = normalized.x !== 0 || normalized.y !== 0;
+    this.moveState = {
+      ...this.moveState,
+      dir: normalized,
+      target: hasInput ? null : this.moveState.target,
+    };
+  }
+
+  moveTo(target: Vec2, stopDistance = WALK_STOP_DISTANCE): void {
+    this.moveState = {
+      ...this.moveState,
+      dir: { x: 0, y: 0 },
+      target: { x: target.x, y: target.y },
+      stopDistance,
     };
   }
 
@@ -218,6 +316,8 @@ export class MockConnection implements GameConnection {
     }
 
     const plot = this.findPlot(plotId);
+    this.ensurePlotInRange(plot);
+
     if (plot.cropId !== null) {
       fail('PLOT_OCCUPIED', 'Pole jest już zajęte');
     }
@@ -236,6 +336,7 @@ export class MockConnection implements GameConnection {
     plot.stage = 0;
     plot.stageReadyAt = null;
 
+    this.emitEconomyUpdate();
     this.emitFarmUpdate();
 
     return {
@@ -249,6 +350,8 @@ export class MockConnection implements GameConnection {
     this.normalizePlots(now);
 
     const plot = this.findPlot(plotId);
+    this.ensurePlotInRange(plot);
+
     if (plot.cropId === null) {
       fail('PLOT_EMPTY', 'Pole jest puste');
     }
@@ -284,6 +387,8 @@ export class MockConnection implements GameConnection {
     this.normalizePlots(now);
 
     const plot = this.findPlot(plotId);
+    this.ensurePlotInRange(plot);
+
     if (plot.cropId === null) {
       fail('PLOT_EMPTY', 'Pole jest puste');
     }
@@ -305,6 +410,7 @@ export class MockConnection implements GameConnection {
     plot.stage = 0;
     plot.stageReadyAt = null;
 
+    this.emitEconomyUpdate();
     this.emitFarmUpdate();
 
     return {
@@ -330,6 +436,7 @@ export class MockConnection implements GameConnection {
 
     this.coins -= totalCost;
     this.inventory[itemId] = (this.inventory[itemId] ?? 0) + qty;
+    this.emitEconomyUpdate();
 
     return { economy: this.getEconomy() };
   }
@@ -354,6 +461,7 @@ export class MockConnection implements GameConnection {
       delete this.inventory[itemId];
     }
     this.coins += item.sellPrice * qty;
+    this.emitEconomyUpdate();
 
     return { economy: this.getEconomy() };
   }
@@ -371,5 +479,16 @@ export class MockConnection implements GameConnection {
 
   getCurrentRoomId(): RoomId {
     return this.currentRoomId;
+  }
+
+  getPosition(): Vec2 {
+    return { x: this.moveState.pos.x, y: this.moveState.pos.y };
+  }
+
+  disconnect(): void {
+    if (this.tickHandle !== null) {
+      this.scheduler.clearInterval(this.tickHandle);
+      this.tickHandle = null;
+    }
   }
 }
