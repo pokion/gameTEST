@@ -181,17 +181,26 @@ export function createPlotMenu(
 
   const isOpen = (): boolean => currentPlotId !== null;
 
-  const onDocumentClick = (ev: MouseEvent): void => {
+  // Zamykamy menu dopiero na wciśnięcie (pointerdown) poza nim, w fazie przechwytywania.
+  // Wcześniej używaliśmy zdarzenia click: menu otwierało się przy wciśnięciu myszy
+  // na polu, a zdarzenie click z tego samego kliknięcia zamykało je od razu.
+  const onOutsidePointerDown = (ev: Event): void => {
     if (!isOpen()) return;
     const target = ev.target as Node | null;
     if (target && menu.contains(target)) return;
     close();
   };
 
-  document.addEventListener('click', onDocumentClick);
+  const onKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape' && isOpen()) close();
+  };
+
+  document.addEventListener('pointerdown', onOutsidePointerDown, true);
+  document.addEventListener('keydown', onKeyDown);
 
   const destroy = (): void => {
-    document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+    document.removeEventListener('keydown', onKeyDown);
     menu.remove();
   };
 

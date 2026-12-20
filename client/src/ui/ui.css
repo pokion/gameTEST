@@ -57,6 +57,17 @@
   font-style: italic;
 }
 
+.fwm-hud__logout {
+  margin-top: 10px;
+  width: 100%;
+  text-align: center;
+  background: #455a64;
+}
+
+.fwm-hud__logout:hover {
+  background: #546e7a;
+}
+
 .fwm-plot-menu {
   position: fixed;
   z-index: 20;
@@ -105,15 +116,20 @@
   text-align: left;
 }
 
-.fwm-btn:hover {
+.fwm-btn:hover:not(:disabled) {
   background: #388e3c;
+}
+
+.fwm-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .fwm-btn--primary {
   background: #1565c0;
 }
 
-.fwm-btn--primary:hover {
+.fwm-btn--primary:hover:not(:disabled) {
   background: #1976d2;
 }
 
@@ -121,7 +137,7 @@
   background: #ef6c00;
 }
 
-.fwm-btn--harvest:hover {
+.fwm-btn--harvest:hover:not(:disabled) {
   background: #f57c00;
 }
 
@@ -157,4 +173,94 @@
 
 .fwm-toast--hidden {
   opacity: 0;
+}
+
+.fwm-auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 17, 10, 0.72);
+  pointer-events: auto;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.fwm-auth-card {
+  width: 100%;
+  max-width: 360px;
+  padding: 24px;
+  border-radius: 12px;
+  background: rgba(15, 31, 20, 0.97);
+  border: 1px solid rgba(165, 214, 167, 0.45);
+  color: #f1f8e9;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.fwm-auth-title {
+  margin: 0 0 16px;
+  font-size: 22px;
+  text-align: center;
+  color: #e8f5e9;
+}
+
+.fwm-auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.fwm-auth-tab {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(165, 214, 167, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: #c8e6c9;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fwm-auth-tab--active {
+  background: #2e7d32;
+  color: #ffffff;
+  border-color: #81c784;
+}
+
+.fwm-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fwm-auth-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: #c8e6c9;
+}
+
+.fwm-auth-input {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(165, 214, 167, 0.4);
+  background: rgba(8, 17, 11, 0.9);
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.fwm-auth-error {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(183, 28, 28, 0.85);
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.fwm-auth-submit {
+  text-align: center;
+  margin-top: 4px;
 }

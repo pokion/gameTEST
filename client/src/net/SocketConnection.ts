@@ -17,8 +17,6 @@ import type {
   ServerEventName,
 } from './GameConnection';
 
-const TOKEN_STORAGE_KEY = 'token';
-
 type AckResult<T> = { ok: true; data: T } | { ok: false; error: ActionError };
 
 function ackToPromise<T>(
@@ -38,14 +36,10 @@ function ackToPromise<T>(
 export class SocketConnection implements GameConnection {
   private readonly socket: Socket<ServerToClientEvents, ClientToServerEvents>;
 
-  constructor(url: string = SERVER_URL) {
-    const token =
-      typeof localStorage !== 'undefined'
-        ? localStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
-        : '';
-
+  constructor(token: string, url: string = SERVER_URL) {
     this.socket = io(url, {
       auth: { token },
+      reconnection: true,
     });
   }
 
@@ -122,6 +116,31 @@ export class SocketConnection implements GameConnection {
           off: (ev: string, fn: (...args: unknown[]) => void) => void;
         }
       ).off(event, listener as (...args: unknown[]) => void);
+    };
+  }
+
+  onConnectError(handler: (message: string) => void): () => void {
+    const listener = (err: Error) => handler(err.message);
+    this.socket.on('connect_error', listener);
+    return () => {
+      this.socket.off('connect_error', listener);
+    };
+  }
+
+  onDisconnect(handler: (reason: string) => void): () => void {
+    const listener = (reason: string) => handler(reason);
+    this.socket.on('disconnect', listener);
+    return () => {
+      this.socket.off('disconnect', listener);
+    };
+  }
+
+  onReconnect(handler: () => void): () => void {
+    const manager = this.socket.io;
+    const listener = () => handler();
+    manager.on('reconnect', listener);
+    return () => {
+      manager.off('reconnect', listener);
     };
   }
 

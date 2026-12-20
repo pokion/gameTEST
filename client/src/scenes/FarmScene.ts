@@ -3,12 +3,15 @@ import type { CropDef } from '@shared/data-types';
 import { derivePlotStatus } from '@shared/plot-logic';
 import type { ActionError, PlotState, PlotStatus, RoomId } from '@shared/protocol';
 import cropsData from '@shared/data/crops.json';
+import { USE_MOCK } from '../env';
 import { createConnection } from '../net/createConnection';
 import type { GameConnection } from '../net/GameConnection';
+import { SocketConnection } from '../net/SocketConnection';
 import { gameState } from '../state/gameState';
 import { createHud, type HudController } from '../ui/hud';
 import { createPlotMenu, type PlotMenuController } from '../ui/plotMenu';
 import { createToastController, type ToastController } from '../ui/toast';
+import { TOKEN_STORAGE_KEY, USERNAME_STORAGE_KEY } from './LoginScene';
 
 const CROPS_BY_ID = new Map<string, CropDef>(
   (cropsData as CropDef[]).map((crop) => [crop.id, crop])
@@ -50,6 +53,10 @@ interface PlotVisual {
   subText: Phaser.GameObjects.Text;
 }
 
+export interface FarmSceneInitData {
+  token?: string;
+}
+
 function formatSeconds(remainingMs: number): string {
   const sec = Math.max(0, Math.ceil(remainingMs / 1000));
   const min = Math.floor(sec / 60);
@@ -58,27 +65,45 @@ function formatSeconds(remainingMs: number): string {
 }
 
 export class FarmScene extends Phaser.Scene {
+  private token = '';
   private connection: GameConnection | null = null;
   private hud: HudController | null = null;
   private plotMenu: PlotMenuController | null = null;
   private toast: ToastController | null = null;
 
   private unsubscribeNet: (() => void) | null = null;
+  private unsubscribeConnectError: (() => void) | null = null;
+  private unsubscribeDisconnect: (() => void) | null = null;
+  private unsubscribeReconnect: (() => void) | null = null;
   private unsubscribeState: (() => void) | null = null;
   private tickTimer: Phaser.Time.TimerEvent | null = null;
 
   private readonly plotVisuals = new Map<string, PlotVisual>();
   private selectedPlotId: string | null = null;
+  private isLoggingOut = false;
+  private isSyncing = false;
 
   constructor() {
     super({ key: 'FarmScene' });
+  }
+
+  init(data?: FarmSceneInitData): void {
+    this.token =
+      data?.token ??
+      (typeof localStorage !== 'undefined'
+        ? localStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+        : '');
+    this.isLoggingOut = false;
   }
 
   create(): void {
     const uiRoot = document.getElementById('ui') ?? document.body;
 
     this.toast = createToastController(uiRoot);
-    this.hud = createHud(uiRoot);
+    this.hud = createHud(uiRoot, {
+      showLogout: !USE_MOCK,
+      onLogout: () => this.handleLogout(),
+    });
     this.plotMenu = createPlotMenu(uiRoot, {
       onPlant: (plotId, cropId) => void this.handlePlant(plotId, cropId),
       onWater: (plotId) => void this.handleWater(plotId),
@@ -93,14 +118,18 @@ export class FarmScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
-      if (currentlyOver.length === 0) {
-        this.plotMenu?.close();
-        this.selectedPlotId = null;
-      } else if (pointer.event instanceof MouseEvent) {
-        // Kliknięcie na pole otwiera menu w jego własnym handlerze
+    this.input.on(
+      'pointerdown',
+      (
+        _pointer: Phaser.Input.Pointer,
+        currentlyOver: Phaser.GameObjects.GameObject[]
+      ) => {
+        if (currentlyOver.length === 0) {
+          this.plotMenu?.close();
+          this.selectedPlotId = null;
+        }
       }
-    });
+    );
 
     this.unsubscribeState = gameState.subscribe((snapshot) => {
       this.hud?.update(snapshot.economy);
@@ -120,30 +149,95 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async bootstrap(): Promise<void> {
-    try {
-      const conn = createConnection();
-      this.connection = conn;
+    const conn = createConnection(this.token);
+    this.connection = conn;
 
-      this.unsubscribeNet = conn.on('farm:update', ({ plots }) => {
-        gameState.setPlots(plots);
+    this.unsubscribeNet = conn.on('farm:update', ({ plots }) => {
+      gameState.setPlots(plots);
+    });
+
+    if (conn instanceof SocketConnection) {
+      this.unsubscribeConnectError = conn.onConnectError((message) => {
+        if (this.isLoggingOut) return;
+        if (message === 'NOT_AUTHENTICATED') {
+          this.clearAuthAndReturnToLogin(
+            'Sesja wygasła lub brak autoryzacji. Zaloguj się ponownie.'
+          );
+        }
       });
 
-      const me = await conn.getMe();
+      this.unsubscribeDisconnect = conn.onDisconnect(() => {
+        if (this.isLoggingOut) return;
+        this.toast?.show('Utracono połączenie...', 'error', 5000);
+      });
+
+      this.unsubscribeReconnect = conn.onReconnect(() => {
+        if (this.isLoggingOut) return;
+        this.toast?.show('Połączono ponownie.', 'info', 2500);
+        void this.syncSessionState();
+      });
+    }
+
+    await this.syncSessionState();
+  }
+
+  private async syncSessionState(): Promise<void> {
+    if (!this.connection || this.isSyncing || this.isLoggingOut) return;
+    this.isSyncing = true;
+
+    try {
+      const me = await this.connection.getMe();
       gameState.setEconomy(me.economy);
 
       const farmRoomId: RoomId = me.homeFarmId.startsWith('farm:')
         ? (me.homeFarmId as RoomId)
         : (`farm:${me.homeFarmId}` as RoomId);
 
-      const roomState = await conn.joinRoom(farmRoomId);
+      const roomState = await this.connection.joinRoom(farmRoomId);
       gameState.syncServerTime(roomState.serverTime);
 
       if (roomState.farm) {
         gameState.setPlots(roomState.farm.plots);
       }
     } catch (err) {
+      if (this.isLoggingOut) return;
+      const actionErr = err as ActionError | undefined;
+      if (actionErr?.code === 'NOT_AUTHENTICATED') {
+        this.clearAuthAndReturnToLogin(
+          'Sesja wygasła lub brak autoryzacji. Zaloguj się ponownie.'
+        );
+        return;
+      }
       this.showActionError(err, 'Nie udało się załadować farmy.');
+    } finally {
+      this.isSyncing = false;
     }
+  }
+
+  private clearAuthAndReturnToLogin(errorMessage: string): void {
+    if (this.isLoggingOut) return;
+    this.isLoggingOut = true;
+
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(USERNAME_STORAGE_KEY);
+    }
+
+    this.connection?.disconnect?.();
+    this.scene.start('LoginScene', { errorMessage });
+  }
+
+  private handleLogout(): void {
+    if (this.isLoggingOut) return;
+    this.isLoggingOut = true;
+
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(USERNAME_STORAGE_KEY);
+    }
+
+    this.connection?.disconnect?.();
+    this.scene.start('LoginScene');
   }
 
   private rebuildPlotGrid(plots: PlotState[]): void {
@@ -171,8 +265,12 @@ export class FarmScene extends Phaser.Scene {
     plots.forEach((plot, i) => {
       const col = plot.index % COLS;
       const row = Math.floor(plot.index / COLS);
-      const x = startX + (col >= 0 && col < COLS ? col : i % COLS) * (PLOT_W + GAP_X);
-      const y = startY + (row >= 0 && row < ROWS ? row : Math.floor(i / COLS)) * (PLOT_H + GAP_Y);
+      const x =
+        startX + (col >= 0 && col < COLS ? col : i % COLS) * (PLOT_W + GAP_X);
+      const y =
+        startY +
+        (row >= 0 && row < ROWS ? row : Math.floor(i / COLS)) *
+          (PLOT_H + GAP_Y);
 
       const rect = this.add
         .rectangle(x, y, PLOT_W, PLOT_H, STATUS_COLORS.empty, 0.95)
@@ -311,6 +409,12 @@ export class FarmScene extends Phaser.Scene {
   private cleanup(): void {
     this.unsubscribeNet?.();
     this.unsubscribeNet = null;
+    this.unsubscribeConnectError?.();
+    this.unsubscribeConnectError = null;
+    this.unsubscribeDisconnect?.();
+    this.unsubscribeDisconnect = null;
+    this.unsubscribeReconnect?.();
+    this.unsubscribeReconnect = null;
     this.unsubscribeState?.();
     this.unsubscribeState = null;
     this.tickTimer?.remove();

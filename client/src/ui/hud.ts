@@ -7,12 +7,20 @@ const ITEMS_BY_ID = new Map<string, ItemDef>(
   (itemsData as ItemDef[]).map((item) => [item.id, item])
 );
 
+export interface HudOptions {
+  showLogout?: boolean;
+  onLogout?: () => void;
+}
+
 export interface HudController {
   update(economy: EconomyState): void;
   destroy(): void;
 }
 
-export function createHud(uiRoot: HTMLElement): HudController {
+export function createHud(
+  uiRoot: HTMLElement,
+  options: HudOptions = {}
+): HudController {
   const root = document.createElement('aside');
   root.className = 'fwm-hud';
 
@@ -35,6 +43,19 @@ export function createHud(uiRoot: HTMLElement): HudController {
   list.className = 'fwm-hud__list';
 
   root.append(coinsRow, title, list);
+
+  if (options.showLogout && options.onLogout) {
+    const logoutBtn = document.createElement('button');
+    logoutBtn.type = 'button';
+    logoutBtn.className = 'fwm-btn fwm-hud__logout';
+    logoutBtn.textContent = 'Wyloguj';
+    logoutBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      options.onLogout?.();
+    });
+    root.appendChild(logoutBtn);
+  }
+
   uiRoot.appendChild(root);
 
   const update = (economy: EconomyState): void => {

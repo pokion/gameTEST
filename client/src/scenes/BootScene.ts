@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { USE_MOCK } from '../env';
+import { TOKEN_STORAGE_KEY } from './LoginScene';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -16,6 +18,20 @@ export class BootScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    this.scene.start('FarmScene');
+    if (USE_MOCK) {
+      this.scene.start('FarmScene');
+      return;
+    }
+
+    const token =
+      typeof localStorage !== 'undefined'
+        ? localStorage.getItem(TOKEN_STORAGE_KEY)
+        : null;
+
+    if (token && token.length > 0) {
+      this.scene.start('FarmScene', { token });
+    } else {
+      this.scene.start('LoginScene');
+    }
   }
 }

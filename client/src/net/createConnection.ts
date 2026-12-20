@@ -3,9 +3,9 @@ import type { GameConnection } from './GameConnection';
 import { MockConnection } from './MockConnection';
 import { SocketConnection } from './SocketConnection';
 
-export function createConnection(): GameConnection {
+export function createConnection(token?: string): GameConnection {
   if (USE_MOCK) {
     return new MockConnection();
   }
-  return new SocketConnection();
+  return new SocketConnection(token ?? '');
 }

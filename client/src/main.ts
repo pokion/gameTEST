@@ -3,6 +3,7 @@ import { STARTING_COINS } from '@shared/constants';
 import { SERVER_URL, USE_MOCK } from './env';
 import { BootScene } from './scenes/BootScene';
 import { FarmScene } from './scenes/FarmScene';
+import { LoginScene } from './scenes/LoginScene';
 
 console.log('[Farma w mieście] STARTING_COINS:', STARTING_COINS, {
   SERVER_URL,
@@ -19,7 +20,7 @@ const config: Phaser.Types.Core.GameConfig = {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene, FarmScene],
+  scene: [BootScene, LoginScene, FarmScene],
 };
 
 new Phaser.Game(config);
