@@ -425,7 +425,7 @@ export class MockConnection implements GameConnection {
     }
 
     const item = ITEMS_BY_ID.get(itemId);
-    if (!item || item.buyPrice === null) {
+    if (!item || item.buyPrice === null || item.buyPrice <= 0) {
       fail('UNKNOWN_ITEM', 'Przedmiot niedostępny w sklepie');
     }
 
@@ -447,7 +447,7 @@ export class MockConnection implements GameConnection {
     }
 
     const item = ITEMS_BY_ID.get(itemId);
-    if (!item || item.sellPrice === null) {
+    if (!item || item.sellPrice === null || item.sellPrice <= 0) {
       fail('UNKNOWN_ITEM', 'Przedmiot nie podlega skupowi');
     }
 

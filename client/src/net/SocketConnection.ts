@@ -123,6 +123,10 @@ export class SocketConnection implements GameConnection {
     };
   }
 
+  onEconomyUpdate(handler: (economy: EconomyState) => void): () => void {
+    return this.on('economy:update', ({ economy }) => handler(economy));
+  }
+
   onConnectError(handler: (message: string) => void): () => void {
     const listener = (err: Error) => handler(err.message);
     this.socket.on('connect_error', listener);

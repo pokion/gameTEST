@@ -177,6 +177,43 @@ export function getEconomyState(db: SqliteDatabase, userId: string): EconomyStat
   };
 }
 
+export function adjustCoins(db: SqliteDatabase, userId: string, delta: number): boolean {
+  if (!Number.isInteger(delta) || delta === 0) {
+    return false;
+  }
+
+  const walletRow = db
+    .prepare<[string], { coins: number }>('SELECT coins FROM wallets WHERE user_id = ?')
+    .get(userId);
+
+  if (!walletRow) {
+    return false;
+  }
+
+  const nextCoins = walletRow.coins + delta;
+  if (nextCoins < 0) {
+    return false;
+  }
+
+  db.prepare('UPDATE wallets SET coins = ? WHERE user_id = ?').run(nextCoins, userId);
+  return true;
+}
+
+export function insertLedgerEntry(
+  db: SqliteDatabase,
+  params: {
+    userId: string;
+    delta: number;
+    reason: string;
+    ref: string | null;
+    createdAt: number;
+  }
+): void {
+  db.prepare(
+    'INSERT INTO ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(params.userId, params.delta, params.reason, params.ref, params.createdAt);
+}
+
 export function adjustInventoryItem(
   db: SqliteDatabase,
   userId: string,

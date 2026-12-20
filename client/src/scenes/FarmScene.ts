@@ -29,6 +29,7 @@ import { gameState } from '../state/gameState';
 import { createActionBar, type ActionBarController } from '../ui/actionBar';
 import { createHud, type HudController } from '../ui/hud';
 import { createPlotTooltip, type PlotTooltipController } from '../ui/plotTooltip';
+import { createShopPanel, type ShopPanelController } from '../ui/shopPanel';
 import { createToastController, type ToastController } from '../ui/toast';
 import { resolvePlotAction, type ToolSelection } from '../ui/toolLogic';
 import { PlayersLayer } from '../world/players';
@@ -108,6 +109,7 @@ export class FarmScene extends Phaser.Scene {
   private connection: GameConnection | null = null;
   private hud: HudController | null = null;
   private actionBar: ActionBarController | null = null;
+  private shopPanel: ShopPanelController | null = null;
   private tooltip: PlotTooltipController | null = null;
   private toast: ToastController | null = null;
   private playersLayer: PlayersLayer | null = null;
@@ -149,6 +151,15 @@ export class FarmScene extends Phaser.Scene {
     this.hud = createHud(uiRoot, {
       showLogout: !USE_MOCK,
       onLogout: () => this.handleLogout(),
+      onToggleShop: () => {
+        this.shopPanel?.toggle();
+        this.hud?.setShopActive?.(this.shopPanel?.isOpen() ?? false);
+      },
+    });
+    this.shopPanel = createShopPanel(uiRoot, {
+      onBuy: (itemId, qty) => this.handleBuy(itemId, qty),
+      onSell: (itemId, qty) => this.handleSell(itemId, qty),
+      onClose: () => this.hud?.setShopActive?.(false),
     });
     this.actionBar = createActionBar(uiRoot, (tool) => {
       this.selectedTool = tool;
@@ -171,6 +182,7 @@ export class FarmScene extends Phaser.Scene {
       gameState.subscribe((snapshot) => {
         this.syncSelectedToolWithInventory(snapshot.economy.inventory);
         this.hud?.update(snapshot.economy);
+        this.shopPanel?.update(snapshot.economy);
         this.actionBar?.update(snapshot.economy, this.selectedTool);
         this.rebuildPlotGrid(snapshot.plots);
         this.refreshPlotVisuals();
@@ -239,6 +251,11 @@ export class FarmScene extends Phaser.Scene {
       if (isTextInputFocused()) return;
 
       if (ev.key === 'Escape') {
+        if (this.shopPanel?.isOpen()) {
+          this.shopPanel.close();
+          this.hud?.setShopActive?.(false);
+          return;
+        }
         this.selectedTool = null;
         this.cancelPendingAction();
         this.actionBar?.update(gameState.economy, this.selectedTool);
@@ -370,7 +387,7 @@ export class FarmScene extends Phaser.Scene {
         gameState.setPlots(plots);
       }),
       conn.on('economy:update', ({ economy }) => {
-        gameState.setEconomy(economy);
+        gameState.applyEconomyUpdate(economy);
       }),
       conn.on('room:playerJoined', (player) => {
         gameState.upsertPlayer(player);
@@ -620,6 +637,26 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
+  private async handleBuy(itemId: string, qty: number): Promise<void> {
+    if (!this.connection) return;
+    try {
+      const res = await this.connection.buy(itemId, qty);
+      gameState.applyEconomyUpdate(res.economy);
+    } catch (err) {
+      this.showActionError(err, 'Nie udało się kupić przedmiotu.');
+    }
+  }
+
+  private async handleSell(itemId: string, qty: number): Promise<void> {
+    if (!this.connection) return;
+    try {
+      const res = await this.connection.sell(itemId, qty);
+      gameState.applyEconomyUpdate(res.economy);
+    } catch (err) {
+      this.showActionError(err, 'Nie udało się sprzedać przedmiotu.');
+    }
+  }
+
   private replacePlot(updated: PlotState): void {
     const plots = gameState.plotList.map((p) =>
       p.id === updated.id ? updated : p
@@ -686,6 +723,8 @@ export class FarmScene extends Phaser.Scene {
     this.playersLayer?.clear();
     this.playersLayer = null;
 
+    this.shopPanel?.destroy();
+    this.shopPanel = null;
     this.actionBar?.destroy();
     this.actionBar = null;
     this.tooltip?.destroy();

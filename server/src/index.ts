@@ -5,6 +5,7 @@ import { openDatabase } from './db/database.js';
 import { runMigrations } from './db/migrate.js';
 import { loadGameData } from './game/data.js';
 import { createFarmService } from './game/farmService.js';
+import { createShopService } from './game/shopService.js';
 import { logger } from './logger.js';
 import { createSocketServer } from './net/socketServer.js';
 
@@ -18,10 +19,20 @@ function main(): void {
     timeScale: config.timeScale,
     gameData,
   });
+  const shopService = createShopService(db, {
+    gameData,
+    now: () => Date.now(),
+  });
 
   const app = createApp(config, db);
   const httpServer = http.createServer(app);
-  const { io, movementLoop } = createSocketServer(httpServer, config, db, farmService);
+  const { io, movementLoop } = createSocketServer(
+    httpServer,
+    config,
+    db,
+    farmService,
+    shopService
+  );
 
   httpServer.listen(config.port, () => {
     logger.info('Serwer uruchomiony', {

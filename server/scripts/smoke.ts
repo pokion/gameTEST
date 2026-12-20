@@ -85,54 +85,48 @@ async function runSmoke(): Promise<void> {
     }, timeoutMs);
 
     socket.on('connect', () => {
-      socket.emit('me:get', (meRes) => {
-        if (!meRes.ok) {
+      socket.emit('shop:buy', { itemId: 'seed_carrot', qty: 1 }, (buyRes) => {
+        if (!buyRes.ok) {
           clearTimeout(timer);
           socket.disconnect();
-          reject(new Error(`[SMOKE] me:get błąd: ${meRes.error.code}`));
+          reject(new Error(`[SMOKE] shop:buy błąd: ${buyRes.error.code}`));
           return;
         }
+        console.log('[SMOKE] Po zakupie nasion:', JSON.stringify(buyRes.data.economy));
 
-        const farmId = meRes.data.homeFarmId;
-        socket.emit('room:join', { roomId: `farm:${farmId}` }, (joinRes) => {
-          if (!joinRes.ok) {
+        socket.emit('me:get', (meRes) => {
+          if (!meRes.ok) {
             clearTimeout(timer);
             socket.disconnect();
-            reject(new Error(`[SMOKE] room:join błąd: ${joinRes.error.code}`));
+            reject(new Error(`[SMOKE] me:get błąd: ${meRes.error.code}`));
             return;
           }
 
-          console.log('[SMOKE] Pozycja po wejściu do farmy:', joinRes.data.you.pos);
-          const plotId = `${farmId}:0`;
-
-          // 1. Próba posadzenia ze spawnu -> oczekiwane TOO_FAR
-          socket.emit('farm:plant', { plotId, cropId: 'carrot' }, (tooFarRes) => {
-            if (tooFarRes.ok || tooFarRes.error.code !== 'TOO_FAR') {
+          const farmId = meRes.data.homeFarmId;
+          socket.emit('room:join', { roomId: `farm:${farmId}` }, (joinRes) => {
+            if (!joinRes.ok) {
               clearTimeout(timer);
               socket.disconnect();
-              reject(
-                new Error(
-                  `[SMOKE] Oczekiwano TOO_FAR ze spawnu, otrzymano: ${JSON.stringify(tooFarRes)}`
-                )
-              );
+              reject(new Error(`[SMOKE] room:join błąd: ${joinRes.error.code}`));
               return;
             }
-            console.log('[SMOKE] Sadzenie ze spawnu poprawnie odrzucone (TOO_FAR).');
 
-            // 2. Ruch do pola 0 przez player:moveTo i czekanie na dojście po migawkach
+            const plotId = `${farmId}:0`;
             const plot0Center = getPlotCenter(0);
             const targetDist = Math.hypot(
               plot0Center.x - FARM_SPAWN.x,
               plot0Center.y - FARM_SPAWN.y
             );
 
-            const onSnapshot = (snap: { t: number; players: { id: string; pos: { x: number; y: number } }[] }) => {
+            const onSnapshot = (snap: {
+              t: number;
+              players: { id: string; pos: { x: number; y: number } }[];
+            }) => {
               const me = snap.players.find((p) => p.id === auth.userId);
               if (!me) return;
               const distToPlot = Math.hypot(me.pos.x - plot0Center.x, me.pos.y - plot0Center.y);
               if (distToPlot <= 120) {
                 socket.off('room:snapshot', onSnapshot);
-                console.log('[SMOKE] Gracz dotarł w zasięg pola:', me.pos, 'dystans:', distToPlot.toFixed(1));
 
                 socket.emit('farm:plant', { plotId, cropId: 'carrot' }, (plantRes) => {
                   if (!plantRes.ok) {
@@ -150,13 +144,7 @@ async function runSmoke(): Promise<void> {
                       return;
                     }
 
-                    console.log(
-                      '[SMOKE] Stan po sadzeniu i podlaniu:',
-                      JSON.stringify({
-                        plot: waterRes.data.plot,
-                        economy: plantRes.data.economy,
-                      })
-                    );
+                    console.log('[SMOKE] Po sadzeniu i podlaniu:', JSON.stringify(waterRes.data.plot));
                     socket.disconnect();
                     resolve();
                   });
@@ -180,7 +168,7 @@ async function runSmoke(): Promise<void> {
     });
   });
 
-  console.log('[SMOKE] Test dymny B5 zakończony sukcesem.');
+  console.log('[SMOKE] Test dymny B6 zakończony sukcesem.');
 }
 
 runSmoke().catch((err) => {

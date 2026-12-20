@@ -54,6 +54,10 @@ export class GameStateStore {
     this.notify();
   }
 
+  applyEconomyUpdate(economy: EconomyState): void {
+    this.setEconomy(economy);
+  }
+
   setPlots(plots: PlotState[]): void {
     this.plots = plots.map((plot) => ({ ...plot }));
     this.notify();

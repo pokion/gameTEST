@@ -57,15 +57,119 @@
   font-style: italic;
 }
 
-.fwm-hud__logout {
+.fwm-hud__actions {
+  display: flex;
+  gap: 8px;
   margin-top: 10px;
-  width: 100%;
+}
+
+.fwm-hud__shop {
+  flex: 1;
+  text-align: center;
+}
+
+.fwm-hud__shop--active {
+  outline: 2px solid #ffe082;
+}
+
+.fwm-hud__logout {
   text-align: center;
   background: #455a64;
 }
 
 .fwm-hud__logout:hover {
   background: #546e7a;
+}
+
+.fwm-shop-panel {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 22;
+  width: 390px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 110px);
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(12, 26, 17, 0.96);
+  border: 1px solid rgba(165, 214, 167, 0.5);
+  color: #f1f8e9;
+  font-family: system-ui, -apple-system, sans-serif;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+
+.fwm-shop-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding-bottom: 8px;
+}
+
+.fwm-shop-panel__title {
+  margin: 0;
+  font-size: 18px;
+  color: #ffe082;
+}
+
+.fwm-shop-panel__close {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fwm-shop-panel__summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: #c8e6c9;
+}
+
+.fwm-shop-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.fwm-shop-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(165, 214, 167, 0.22);
+}
+
+.fwm-shop-item__name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.fwm-shop-item__meta {
+  font-size: 12px;
+  color: #c8e6c9;
+}
+
+.fwm-shop-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fwm-shop-btn {
+  padding: 6px 9px;
+  font-size: 12px;
 }
 
 .fwm-action-bar {
@@ -171,6 +275,14 @@
 
 .fwm-btn--primary:hover:not(:disabled) {
   background: #1976d2;
+}
+
+.fwm-btn--harvest {
+  background: #ef6c00;
+}
+
+.fwm-btn--harvest:hover:not(:disabled) {
+  background: #f57c00;
 }
 
 .fwm-toast-container {

@@ -10,10 +10,12 @@ const ITEMS_BY_ID = new Map<string, ItemDef>(
 export interface HudOptions {
   showLogout?: boolean;
   onLogout?: () => void;
+  onToggleShop?: () => void;
 }
 
 export interface HudController {
   update(economy: EconomyState): void;
+  setShopActive?(active: boolean): void;
   destroy(): void;
 }
 
@@ -44,6 +46,22 @@ export function createHud(
 
   root.append(coinsRow, title, list);
 
+  const actionsRow = document.createElement('div');
+  actionsRow.className = 'fwm-hud__actions';
+
+  let shopBtn: HTMLButtonElement | null = null;
+  if (options.onToggleShop) {
+    shopBtn = document.createElement('button');
+    shopBtn.type = 'button';
+    shopBtn.className = 'fwm-btn fwm-btn--primary fwm-hud__shop';
+    shopBtn.textContent = 'Sklep';
+    shopBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      options.onToggleShop?.();
+    });
+    actionsRow.appendChild(shopBtn);
+  }
+
   if (options.showLogout && options.onLogout) {
     const logoutBtn = document.createElement('button');
     logoutBtn.type = 'button';
@@ -53,7 +71,11 @@ export function createHud(
       ev.stopPropagation();
       options.onLogout?.();
     });
-    root.appendChild(logoutBtn);
+    actionsRow.appendChild(logoutBtn);
+  }
+
+  if (actionsRow.childElementCount > 0) {
+    root.appendChild(actionsRow);
   }
 
   uiRoot.appendChild(root);
@@ -90,9 +112,13 @@ export function createHud(
     }
   };
 
+  const setShopActive = (active: boolean): void => {
+    shopBtn?.classList.toggle('fwm-hud__shop--active', active);
+  };
+
   const destroy = (): void => {
     root.remove();
   };
 
-  return { update, destroy };
+  return { update, setShopActive, destroy };
 }
