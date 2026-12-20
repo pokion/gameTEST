@@ -1,0 +1,118 @@
+import { io, type Socket } from 'socket.io-client';
+import type {
+  ActionError,
+  ClientToServerEvents,
+  EconomyState,
+  PlotState,
+  RoomId,
+  RoomState,
+  ServerToClientEvents,
+  Vec2,
+} from '@shared/protocol';
+import { SERVER_URL } from '../env';
+import type {
+  GameConnection,
+  MeResponse,
+  ServerEventHandler,
+  ServerEventName,
+} from './GameConnection';
+
+const TOKEN_STORAGE_KEY = 'token';
+
+type AckResult<T> = { ok: true; data: T } | { ok: false; error: ActionError };
+
+function ackToPromise<T>(
+  invoke: (cb: (res: AckResult<T>) => void) => void
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    invoke((res) => {
+      if (res.ok) {
+        resolve(res.data);
+      } else {
+        reject(res.error);
+      }
+    });
+  });
+}
+
+export class SocketConnection implements GameConnection {
+  private readonly socket: Socket<ServerToClientEvents, ClientToServerEvents>;
+
+  constructor(url: string = SERVER_URL) {
+    const token =
+      typeof localStorage !== 'undefined'
+        ? localStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+        : '';
+
+    this.socket = io(url, {
+      auth: { token },
+    });
+  }
+
+  getMe(): Promise<MeResponse> {
+    return ackToPromise<MeResponse>((cb) => {
+      this.socket.emit('me:get', cb);
+    });
+  }
+
+  joinRoom(roomId: RoomId): Promise<RoomState> {
+    return ackToPromise<RoomState>((cb) => {
+      this.socket.emit('room:join', { roomId }, cb);
+    });
+  }
+
+  movePlayer(dir: Vec2): Promise<void> {
+    this.socket.emit('player:move', { dir });
+    return Promise.resolve();
+  }
+
+  plant(
+    plotId: string,
+    cropId: string
+  ): Promise<{ plot: PlotState; economy: EconomyState }> {
+    return ackToPromise<{ plot: PlotState; economy: EconomyState }>((cb) => {
+      this.socket.emit('farm:plant', { plotId, cropId }, cb);
+    });
+  }
+
+  water(plotId: string): Promise<{ plot: PlotState }> {
+    return ackToPromise<{ plot: PlotState }>((cb) => {
+      this.socket.emit('farm:water', { plotId }, cb);
+    });
+  }
+
+  harvest(
+    plotId: string
+  ): Promise<{ plot: PlotState; economy: EconomyState }> {
+    return ackToPromise<{ plot: PlotState; economy: EconomyState }>((cb) => {
+      this.socket.emit('farm:harvest', { plotId }, cb);
+    });
+  }
+
+  buy(itemId: string, qty: number): Promise<{ economy: EconomyState }> {
+    return ackToPromise<{ economy: EconomyState }>((cb) => {
+      this.socket.emit('shop:buy', { itemId, qty }, cb);
+    });
+  }
+
+  sell(itemId: string, qty: number): Promise<{ economy: EconomyState }> {
+    return ackToPromise<{ economy: EconomyState }>((cb) => {
+      this.socket.emit('shop:sell', { itemId, qty }, cb);
+    });
+  }
+
+  on<E extends ServerEventName>(
+    event: E,
+    handler: ServerEventHandler<E>
+  ): () => void {
+    const listener = handler as ServerToClientEvents[E];
+    this.socket.on(event, listener);
+    return () => {
+      this.socket.off(event, listener);
+    };
+  }
+
+  disconnect(): void {
+    this.socket.disconnect();
+  }
+}
