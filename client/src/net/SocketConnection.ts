@@ -105,10 +105,23 @@ export class SocketConnection implements GameConnection {
     event: E,
     handler: ServerEventHandler<E>
   ): () => void {
-    const listener = handler as ServerToClientEvents[E];
-    this.socket.on(event, listener);
+    const listener = ((payload: Parameters<ServerToClientEvents[E]>[0]) => {
+      (handler as (p: typeof payload) => void)(payload);
+    }) as ServerToClientEvents[E];
+
+    (
+      this.socket as unknown as {
+        on: (ev: string, fn: (...args: unknown[]) => void) => void;
+        off: (ev: string, fn: (...args: unknown[]) => void) => void;
+      }
+    ).on(event, listener as (...args: unknown[]) => void);
+
     return () => {
-      this.socket.off(event, listener);
+      (
+        this.socket as unknown as {
+          off: (ev: string, fn: (...args: unknown[]) => void) => void;
+        }
+      ).off(event, listener as (...args: unknown[]) => void);
     };
   }
 
