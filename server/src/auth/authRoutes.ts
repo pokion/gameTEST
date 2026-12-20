@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { PASSWORD_MIN_LENGTH, USERNAME_REGEX } from '@shared/constants';
 import type { AuthRequest, AuthResponse, ErrorCode } from '@shared/protocol';
 import type { SqliteDatabase } from '../db/database.js';
@@ -51,7 +51,7 @@ export function createAuthRouter(db: SqliteDatabase, options: AuthRouterOptions)
 
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: options.rateLimitMax ?? 20,
+    limit: options.rateLimitMax ?? 20,
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => Boolean(options.rateLimitDisabled),

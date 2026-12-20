@@ -7,6 +7,7 @@ export interface AppConfig {
   jwtExpiresIn: string;
   clientOrigin: string;
   timeScale: number;
+  trustProxy: number | false;
   authRateLimitMax: number;
   authRateLimitDisabled: boolean;
 }
@@ -27,6 +28,17 @@ function parseTimeScale(raw: string | undefined): number {
     throw new Error(`Nieprawidłowa wartość TIME_SCALE: "${raw}"`);
   }
   return value;
+}
+
+function parseTrustProxy(raw: string | undefined): number | false {
+  if (!raw || raw.trim() === '') return false;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === 'false') return false;
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`Nieprawidłowa wartość TRUST_PROXY: "${raw}"`);
+  }
+  return value === 0 ? false : value;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
@@ -61,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     jwtExpiresIn: env.JWT_EXPIRES_IN && env.JWT_EXPIRES_IN.trim() !== '' ? env.JWT_EXPIRES_IN : '7d',
     clientOrigin: env.CLIENT_ORIGIN && env.CLIENT_ORIGIN.trim() !== '' ? env.CLIENT_ORIGIN : 'http://localhost:5173',
     timeScale: parseTimeScale(env.TIME_SCALE),
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
     authRateLimitMax: parsePositiveInt(env.AUTH_RATE_LIMIT_MAX, 20, 'AUTH_RATE_LIMIT_MAX'),
     authRateLimitDisabled: parseBoolean(env.AUTH_RATE_LIMIT_DISABLED),
   };

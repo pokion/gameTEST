@@ -8,6 +8,8 @@ import type { SqliteDatabase } from './db/database.js';
 export function createApp(appConfig: AppConfig, db: SqliteDatabase): Express {
   const app = express();
 
+  app.set('trust proxy', appConfig.trustProxy);
+
   app.use(
     cors({
       origin: appConfig.clientOrigin,

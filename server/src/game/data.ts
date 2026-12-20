@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { CropDef, ItemDef } from '@shared/data-types';
+import cropsRaw from '@shared/data/crops.json';
+import itemsRaw from '@shared/data/items.json';
 
 export interface GameData {
   items: Map<string, ItemDef>;
@@ -9,12 +8,6 @@ export interface GameData {
   getItem: (id: string) => ItemDef | undefined;
   getCrop: (id: string) => CropDef | undefined;
 }
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DEFAULT_ITEMS_PATH = path.resolve(__dirname, '../../../shared/data/items.json');
-const DEFAULT_CROPS_PATH = path.resolve(__dirname, '../../../shared/data/crops.json');
 
 function isPositiveFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -143,13 +136,8 @@ export function createGameDataFromRaw(rawItems: unknown, rawCrops: unknown): Gam
   };
 }
 
-export function loadGameData(
-  itemsPath: string = DEFAULT_ITEMS_PATH,
-  cropsPath: string = DEFAULT_CROPS_PATH
-): GameData {
-  const rawItems: unknown = JSON.parse(fs.readFileSync(itemsPath, 'utf8'));
-  const rawCrops: unknown = JSON.parse(fs.readFileSync(cropsPath, 'utf8'));
-  return createGameDataFromRaw(rawItems, rawCrops);
+export function loadGameData(): GameData {
+  return createGameDataFromRaw(itemsRaw, cropsRaw);
 }
 
 export const gameData: GameData = loadGameData();
